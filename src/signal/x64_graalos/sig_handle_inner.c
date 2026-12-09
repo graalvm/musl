@@ -15,15 +15,12 @@ struct r {
 
 hidden struct r __sig_handle_inner(uint64_t *saved_rip_ptr) {
 	struct sigcall_res sigcall_res;
+	sigcall_res.syscall_number = 0;
 	long status = __syscall1(__VISORCALL_sigcall, (long)&sigcall_res);
 
 	long desired_rax = sigcall_res.syscall_result;
 
 	switch (status) {
-		case 0:
-			// no signal to handle.
-			// return immediately
-			return (struct r) {desired_rax, -1};
 		case 1:
 			// calling a handler without SA_RESTART.
 			// if the syscall returned -ERESTARTSYS, just translate it to -EINTR
@@ -31,12 +28,16 @@ hidden struct r __sig_handle_inner(uint64_t *saved_rip_ptr) {
 				desired_rax = -EINTR;
 			}
 			break;
+		case 0:
 		case 2:
-			// calling a handler with SA_RESTART.
-			// if the syscall returned -ERESTARTSYS, roll back to the state before the syscall
-			if (desired_rax == -ERESTARTSYS) {
+			// Restart after SA_RESTART or if a sync wait was interrupted and no handler ran.
+			if (desired_rax == -ERESTARTSYS &&
+			    (status == 2 || sigcall_res.syscall_number == __VISORCALL_sync_handle_wait_for_embedder)) {
 				desired_rax = sigcall_res.syscall_number;
 				*saved_rip_ptr -= 16;
+			}
+			if (status == 0) {
+				return (struct r) {desired_rax, -1};
 			}
 			break;
 		default:
