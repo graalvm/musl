@@ -17,6 +17,8 @@
 
 #define __VISORCALL_profiler_scope ((1ul << 63) | (17ul))
 #define __VISORCALL_snapshot ((1ul << 63) | (18ul))
+#define __VISORCALL_sync_handle_wait_for_embedder ((1ul << 63) | (19ul))
+#define __VISORCALL_sync_handle_notify_embedder ((1ul << 63) | (20ul))
 
 // Valid arg0 values for __VISORCALL_xcall_wait_return.
 #define __XCALL_TO_WAIT 0x1

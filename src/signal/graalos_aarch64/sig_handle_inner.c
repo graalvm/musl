@@ -24,15 +24,12 @@ struct sigcall_res {
 
 hidden struct r __sig_handle_inner(uint64_t *saved_rip_ptr, uint64_t *saved_x8_ptr, uint64_t old_arg0) {
 	struct sigcall_res sigcall_res;
+	sigcall_res.syscall_number = 0;
 	long status = __syscall1(__VISORCALL_sigcall, (long)&sigcall_res);
 
 	long desired_x0 = sigcall_res.syscall_result;
 
 	switch (status) {
-		case 0:
-			// no signal to handle.
-			// return immediately
-			return (struct r) {desired_x0, -1};
 		case 1:
 			// calling a handler without SA_RESTART.
 			// if the syscall returned -ERESTARTSYS, just translate it to -EINTR
@@ -40,13 +37,17 @@ hidden struct r __sig_handle_inner(uint64_t *saved_rip_ptr, uint64_t *saved_x8_p
 				desired_x0 = -EINTR;
 			}
 			break;
+		case 0:
 		case 2:
-			// calling a handler with SA_RESTART.
-			// if the syscall returned -ERESTARTSYS, roll back to the state before the syscall
-			if (desired_x0 == -ERESTARTSYS) {
+			// Restart after SA_RESTART or if a sync wait was interrupted and no handler ran.
+			if (desired_x0 == -ERESTARTSYS &&
+			    (status == 2 || sigcall_res.syscall_number == __VISORCALL_sync_handle_wait_for_embedder)) {
 				*saved_x8_ptr = sigcall_res.syscall_number;
 				desired_x0 = old_arg0;
 				*saved_rip_ptr -= 12; // on aarch64: -4 for b __visorcall, -4 for mov x22, x0, -4 for adr x19, return_target%=, thats a reset
+			}
+			if (status == 0) {
+				return (struct r) {desired_x0, -1};
 			}
 			break;
 		default:
